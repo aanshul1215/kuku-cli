@@ -1,4 +1,4 @@
-# kuku_cli/ui/menus.py
+
 
 WELCOME_MENU = 10
 ADMIN_MENU = 20
