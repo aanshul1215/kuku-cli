@@ -1,108 +1,93 @@
-﻿from typing import List
+﻿# app/services/portfolios.py
 
-import db
-from app.domain.models import Portfolio, Investment
-from app.domain.errors import DomainError, NotFound
+from typing import List, Optional
+
+from app.db.connections import SessionLocal
+from app.domain.orm import Portfolio, Investment
 
 
-class PortfoliosService:
-    """Operations for viewing and modifying user portfolios."""
+class PortfolioService:
+    """
+    Service for creating, listing and deleting portfolios.
 
-    # -------- basic portfolio operations --------
+    Uses very simple SQLAlchemy patterns on purpose
+    (beginner-friendly, no fancy abstractions).
+    """
 
-    def list_for_user(self, username: str) -> List[Portfolio]:
-        return db.get_user_portfolios(username)
-
-    def create_portfolio(self, username: str, name: str, description: str) -> Portfolio:
-        pid = db.get_next_portfolio_id()
-        p = Portfolio(id=pid, name=name, description=description)
-        db.add_portfolio(username, p)
-        return p
-
-    def delete_portfolio(self, username: str, portfolio_id: int) -> None:
-        plist = db.get_user_portfolios(username)
-        portfolio = next((p for p in plist if p.id == portfolio_id), None)
-        if portfolio is None:
-            raise NotFound("Invalid portfolio id.")
-
-        if portfolio.holdings:
-            raise DomainError(
-                "Portfolio holdings must be fully liquidated before deletion."
+    @staticmethod
+    def create_portfolio(user_id: int, name: str, description: str = "") -> Portfolio:
+        """
+        Create a new portfolio for the given user.
+        """
+        session = SessionLocal()
+        try:
+            portfolio = Portfolio(
+                name=name,
+                description=description,
+                user_id=user_id,
             )
+            session.add(portfolio)
+            session.commit()
+            session.refresh(portfolio)
+            return portfolio
+        finally:
+            session.close()
 
-        db.delete_portfolio(username, portfolio_id)
-
-    # -------- marketplace: buy --------
-
-    def buy_security(
-        self, username: str, portfolio_id: int, ticker: str, quantity: int
-    ) -> None:
-        if quantity <= 0:
-            raise DomainError("Quantity must be positive.")
-
-        # Validate user & portfolio
-        user = db.get_user(username)
-        plist = db.get_user_portfolios(username)
-        portfolio = next((p for p in plist if p.id == portfolio_id), None)
-        if portfolio is None:
-            raise NotFound("Invalid portfolio id.")
-
-        # Validate ticker
-        if ticker not in db.securities:
-            raise DomainError("Invalid ticker symbol.")
-
-        sec = db.securities[ticker]
-        order_amount = sec.price * quantity
-
-        if order_amount > user.balance:
-            raise DomainError("Buy order exceeds your current balance.")
-
-        # Adjust user balance
-        user.balance -= order_amount
-
-        # Adjust portfolio holdings
-        existing = next(
-            (inv for inv in portfolio.holdings if inv.ticker == ticker), None
-        )
-        if existing:
-            existing.quantity += quantity
-        else:
-            portfolio.holdings.append(
-                Investment(ticker=ticker, quantity=quantity, purchase_price=sec.price)
+    @staticmethod
+    def get_portfolios_for_user(user_id: int) -> List[Portfolio]:
+        """
+        Return all portfolios that belong to a given user.
+        """
+        session = SessionLocal()
+        try:
+            return (
+                session.query(Portfolio)
+                .filter_by(user_id=user_id)
+                .order_by(Portfolio.id)
+                .all()
             )
+        finally:
+            session.close()
 
-    # -------- harvest: sell --------
+    @staticmethod
+    def get_portfolio_by_id(portfolio_id: int) -> Optional[Portfolio]:
+        """
+        Return a single portfolio by id, or None if it does not exist.
+        """
+        session = SessionLocal()
+        try:
+            return session.query(Portfolio).filter_by(id=portfolio_id).first()
+        finally:
+            session.close()
 
-    def harvest_investment(
-        self,
-        username: str,
-        portfolio_id: int,
-        ticker: str,
-        quantity: int,
-        sale_price: float,
-    ) -> None:
-        if quantity <= 0:
-            raise DomainError("Quantity must be positive.")
-        if sale_price <= 0:
-            raise DomainError("Sale price must be positive.")
+    @staticmethod
+    def delete_portfolio(portfolio_id: int) -> bool:
+        """
+        Delete a portfolio if it has no investments.
 
-        user = db.get_user(username)
-        plist = db.get_user_portfolios(username)
-        portfolio = next((p for p in plist if p.id == portfolio_id), None)
-        if portfolio is None:
-            raise NotFound("Invalid portfolio id.")
+        Returns:
+            True if deleted successfully, False otherwise.
+        """
+        session = SessionLocal()
+        try:
+            portfolio = session.query(Portfolio).filter_by(id=portfolio_id).first()
+            if portfolio is None:
+                return False
 
-        inv = next((i for i in portfolio.holdings if i.ticker == ticker), None)
-        if inv is None:
-            raise NotFound("Investment does not exist in this portfolio.")
+            # Check that there are no investments in this portfolio
+            has_investments = (
+                session.query(Investment)
+                .filter_by(portfolio_id=portfolio_id)
+                .count()
+                > 0
+            )
+            if has_investments:
+                # Caller (CLI) should print a friendly error message
+                return False
 
-        if quantity > inv.quantity:
-            raise DomainError("Quantity exceeds your current holdings.")
+            session.delete(portfolio)
+            session.commit()
+            return True
+        finally:
+            session.close()
 
-        proceeds = quantity * sale_price
-        user.balance += proceeds
-
-        if quantity == inv.quantity:
-            portfolio.holdings.remove(inv)
-        else:
-            inv.quantity -= quantity

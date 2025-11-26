@@ -1,38 +1,50 @@
 from typing import Optional
 
-import db
-from app.domain.models import User
+from app.db.session import get_session
+from app.domain.orm import User
 from app.domain.errors import AuthError
+
+_current_user_id: Optional[int] = None
 
 
 class AuthService:
-    """Handles login/logout and current user context."""
 
-    def login(self, username: str, password: str) -> None:
+    @staticmethod
+    def login(username: str, password: str) -> User:
+        global _current_user_id
+
+        session = get_session()
         try:
-            user: User = db.get_user(username)
-        except KeyError as exc:
-            raise AuthError("Invalid username or password.") from exc
+            user = session.query(User).filter_by(username=username).first()
+            if user is None or user.password != password:
+                raise AuthError("Invalid username or password.")
+            _current_user_id = user.id
+            return user
+        finally:
+            session.close()
 
-        if user.password != password:
-            raise AuthError("Invalid username or password.")
+    @staticmethod
+    def logout() -> None:
+        global _current_user_id
+        _current_user_id = None
 
-        db.logged_in_user = user
+    @staticmethod
+    def get_current_user() -> User:
+        global _current_user_id
 
-    def logout(self) -> None:
-        db.logged_in_user = None
+        if _current_user_id is None:
+            raise AuthError("No user is currently logged in.")
 
-    def current_user(self) -> Optional[User]:
-        return db.logged_in_user
+        session = get_session()
+        try:
+            user = session.get(User, _current_user_id)
+            if user is None:
+                raise AuthError("Current user does not exist anymore.")
+            return user
+        finally:
+            session.close()
 
-    def require_logged_in(self) -> User:
-        user = self.current_user()
-        if user is None:
-            raise AuthError("You must be logged in.")
-        return user
-
-    def require_admin(self) -> User:
-        user = self.require_logged_in()
+    @staticmethod
+    def require_admin(user: User) -> None:
         if not user.is_admin:
-            raise AuthError("You are not authorized to access this menu.")
-        return user
+            raise AuthError("You are not authorized to perform this action.")
