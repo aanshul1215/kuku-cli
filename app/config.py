@@ -1,8 +1,8 @@
 class Config:
     DEBUG = True
 
-    # Placeholder for now — we will fill this in Phase 2 (DB integration)
-    SQLALCHEMY_DATABASE_URI = None
+    SQLALCHEMY_DATABASE_URI = (
+        "mysql+pymysql://user:password@localhost:3306/database_name"
+    )
 
-    # Clean default (recommended by Flask-SQLAlchemy docs)
     SQLALCHEMY_TRACK_MODIFICATIONS = False

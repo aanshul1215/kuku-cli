@@ -1,4 +1,5 @@
 from flask import Flask
+from app.database import db
 
 
 def create_app(config_class):
@@ -9,7 +10,9 @@ def create_app(config_class):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
-    # Extensions (db) will be registered here in Phase 2
+    # Register extensions
+    db.init_app(app)
+
     # Blueprints will be registered here in Phase 5
 
     return app
