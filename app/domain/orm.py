@@ -14,10 +14,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 
-from app.db.connections import Base
+from app.database import db
 
 
-class User(db.model):
+class User(db.Model):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -33,7 +33,7 @@ class User(db.model):
     transactions = relationship("Transaction", back_populates="user")
 
 
-class Portfolio(db.model):
+class Portfolio(db.Model):
     __tablename__ = "portfolios"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -47,7 +47,7 @@ class Portfolio(db.model):
     transactions = relationship("Transaction", back_populates="portfolio")
 
 
-class Security(db.model):
+class Security(db.Model):
     __tablename__ = "securities"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -59,7 +59,7 @@ class Security(db.model):
     transactions = relationship("Transaction", back_populates="security")
 
 
-class Investment(db.model):
+class Investment(db.Model):
     __tablename__ = "investments"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -73,7 +73,7 @@ class Investment(db.model):
     security = relationship("Security", back_populates="investments")
 
 
-class Transaction(db.model):
+class Transaction(db.Model):
     __tablename__ = "transactions"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
